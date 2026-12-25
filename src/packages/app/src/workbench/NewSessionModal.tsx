@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { agentDisplayName } from "./extract";
 import type {
@@ -8,14 +8,26 @@ import type {
   StartOfferTarget,
 } from "./types";
 
+function matchFolder(folders: string[], desired?: string): string | undefined {
+  if (!desired) return undefined;
+  const normalize = (value: string) => value.replace(/[\\/]+$/, "");
+  const exact = folders.find((folder) => normalize(folder) === normalize(desired));
+  if (exact) return exact;
+  const basename = normalize(desired).split(/[\\/]/).pop();
+  return basename ? folders.find((folder) => normalize(folder).split(/[\\/]/).pop() === basename) : undefined;
+}
+
 function normalizeModel(entry: ModelOption | string): ModelOption {
   return typeof entry === "string" ? { id: entry, name: entry } : entry;
 }
 
-function permissionLabel(opt: PermissionOption): string {
+function permissionLabel(
+  opt: PermissionOption,
+  t: (key: string) => string,
+): string {
   const base = opt.name || opt.label || opt.id;
-  if (opt.neverAsks) return `${base}（全自动·不询问）`;
-  if (opt.needsConsent) return `${base}（需确认）`;
+  if (opt.neverAsks) return `${base} (${t("Auto · never asks")})`;
+  if (opt.needsConsent) return `${base} (${t("Needs confirmation")})`;
   return base;
 }
 
@@ -25,6 +37,8 @@ export function NewSessionModal({
   onClose,
   onStart,
   t,
+  initialFolder,
+  initialClient,
 }: {
   starts: StartOfferTarget[];
   modelsByClient: Record<string, ClientModelsRow>;
@@ -38,12 +52,15 @@ export function NewSessionModal({
     permission?: string;
   }) => Promise<boolean>;
   t: (key: string) => string;
+  initialFolder?: string;
+  initialClient?: string;
 }) {
-  const [client, setClient] = useState(starts[0]?.client ?? "claude");
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const [client, setClient] = useState(initialClient && starts.some((s) => s.client === initialClient) ? initialClient : starts[0]?.client ?? "claude");
   const [userEdited, setUserEdited] = useState(false);
   const currentOffer =
     starts.find((item) => item.client === client) ?? starts[0];
-  const [folder, setFolder] = useState(currentOffer?.folders[0] ?? "");
+  const [folder, setFolder] = useState(matchFolder(currentOffer?.folders ?? [], initialFolder) ?? currentOffer?.folders[0] ?? "");
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
   const [permission, setPermission] = useState("");
@@ -51,10 +68,29 @@ export function NewSessionModal({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (userEdited || starts.length === 0) return;
-    setClient(starts[0].client);
-    setFolder(starts[0].folders[0] ?? "");
-  }, [starts, userEdited]);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!userEdited && starts.length > 0) {
+      const preferred = initialClient && starts.some((s) => s.client === initialClient)
+        ? starts.find((s) => s.client === initialClient)!
+        : starts.find((s) => matchFolder(s.folders, initialFolder)) ?? starts[0];
+      setClient(preferred.client);
+      setFolder(matchFolder(preferred.folders, initialFolder) ?? preferred.folders[0] ?? "");
+    }
+  }, [starts, userEdited, initialClient, initialFolder]);
+
+  useEffect(() => {
+    promptRef.current?.focus();
+  }, []);
+
 
   const modelRow = modelsByClient[client];
   const canPickModelAtStart = modelRow?.atStart !== false;
@@ -189,8 +225,8 @@ export function NewSessionModal({
                 >
                   <option value="">
                     {defaultModelName
-                      ? `默认 (${defaultModelName})`
-                      : "默认模型"}
+                      ? `${t("Default")} (${defaultModelName})`
+                      : t("Default model")}
                   </option>
                   {normalizedModels.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -210,7 +246,7 @@ export function NewSessionModal({
                     setEffort(event.target.value);
                   }}
                 >
-                  <option value="">默认思考强度</option>
+                  <option value="">{t("Default effort")}</option>
                   {effortOptions.map((opt) => (
                     <option key={opt.id} value={opt.id}>
                       {opt.name || opt.id}
@@ -227,10 +263,10 @@ export function NewSessionModal({
                     value={permission}
                     onChange={(event) => setPermission(event.target.value)}
                   >
-                    <option value="">默认权限</option>
+                    <option value="">{t("Default permission")}</option>
                     {currentOffer.permissions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
-                        {permissionLabel(opt)}
+                        {permissionLabel(opt, t)}
                       </option>
                     ))}
                   </select>
@@ -247,6 +283,14 @@ export function NewSessionModal({
               }}
               placeholder={t("What should this agent work on?")}
               value={text}
+              ref={promptRef}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  void submit();
+                }
+              }}
+
               onChange={(event) => setText(event.target.value)}
             />
           </div>

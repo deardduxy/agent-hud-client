@@ -20,6 +20,7 @@ export interface ReachableSessionTarget {
   reason?: string | null;
   updatedAt?: string;
   permission?: string | null;
+  messageChoices?: { model: boolean; reasoningEffort: boolean };
   permissions?: PermissionOption[];
 }
 
@@ -90,6 +91,7 @@ export interface QuotaRailItem {
   vendor: string;
   label: string;
   percent: number | null;
+  usedPercent?: number | null;
   valueText: string;
   tone: "normal" | "warning" | "critical" | "balance";
   detail: string;
@@ -106,7 +108,17 @@ export interface ProjectSessionGroup {
   label: string;
   nodes: SessionTreeNode[];
   latestAt: string;
+  folder?: string;
+  defaultSource?: string;
 }
+
+export interface AttachedImage {
+  id: string;
+  path: string;
+  previewUrl: string;
+  name: string;
+}
+
 
 export interface ToolSummaryItem {
   id: string;
@@ -143,8 +155,12 @@ export interface TimelineItem {
   id: string;
   timestampMs: number;
   timeText: string;
-  kind: "turn" | "exchange" | "subagent" | "approval";
+  kind: "turn" | "user" | "exchange" | "subagent" | "approval" | "cli";
   betweenAgents: boolean;
+  branch?: "start" | "reply" | "subagent" | "cli";
+  channel?: "hud" | "cli" | "subagent";
+  channelDetail?: string;
+  targetSessionId?: string;
   failed: boolean;
   source: string;
   title: string;

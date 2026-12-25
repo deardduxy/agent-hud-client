@@ -1,90 +1,107 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowUp } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowUp, Image as ImageIcon, X } from "lucide-react";
 import { agentDisplayName } from "./extract";
+import type { Session } from "@agent-hud/protocol";
+import { composerChoices, ComposerChoice } from "./ComposerChoices";
 import type {
+  AttachedImage,
   ClientModelsRow,
-  ModelOption,
   PermissionOption,
   ReachableSessionTarget,
 } from "./types";
 
-function normalizeModel(entry: ModelOption | string): ModelOption {
-  return typeof entry === "string" ? { id: entry, name: entry } : entry;
-}
-
-function permissionLabel(opt: PermissionOption): string {
+function permissionLabel(
+  opt: PermissionOption,
+  t: (key: string) => string,
+): string {
   const base = opt.name || opt.label || opt.id;
-  if (opt.neverAsks) return `${base}（全自动·不询问）`;
-  if (opt.needsConsent) return `${base}（需确认）`;
+  if (opt.neverAsks) return `${base} (${t("Auto · never asks")})`;
+  if (opt.needsConsent) return `${base} (${t("Needs confirmation")})`;
   return base;
 }
 
+export interface ComposerPrefs {
+  model: string;
+  effort: string;
+  startedModel?: string;
+  startedEffort?: string;
+  permission?: string;
+}
+
 export function ComposerBar({
-  sessionId,
-  source,
+  session,
+  modelsLoading,
   targetInfo,
   modelRow,
+  draft,
+  onDraftChange,
+  prefs,
+  onPrefsChange,
   onSend,
+  saveImage,
+  attachedImages,
+  onAttachedImagesChange,
   t,
 }: {
-  sessionId: string;
-  source: string;
+  session: Session;
+  modelsLoading: boolean;
   targetInfo: ReachableSessionTarget | null;
   modelRow: ClientModelsRow | null;
+  draft: string;
+  onDraftChange: (sessionKey: string, value: string) => void;
+  prefs?: ComposerPrefs;
+  onPrefsChange: (sessionKey: string, next: ComposerPrefs) => void;
   onSend: (opts: {
     text: string;
     model?: string;
     reasoningEffort?: string;
     permission?: string;
   }) => Promise<boolean>;
+  saveImage: (file: File) => Promise<AttachedImage | null>;
+  attachedImages: AttachedImage[];
+  onAttachedImagesChange: (update: (images: AttachedImage[]) => AttachedImage[]) => void;
   t: (key: string) => string;
 }) {
+  const { source, id: sessionId } = session;
   const sessionKey = `${source}:${sessionId}`;
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendingKey, setSendingKey] = useState<string | null>(null);
-  const [model, setModel] = useState("");
-  const [effort, setEffort] = useState("");
-  const [permission, setPermission] = useState("");
+  const {model, effort} = composerChoices(session, prefs, targetInfo, modelRow, modelsLoading, t);
+  const update = (patch: Partial<ComposerPrefs>) =>
+    onPrefsChange(sessionKey, { model: "", effort: "", ...prefs, ...patch });
+  const permission = prefs?.permission ?? targetInfo?.permission ?? "";
 
-  useEffect(() => {
-    setModel("");
-    setEffort("");
-    setPermission(targetInfo?.permission ?? "");
-  }, [sessionKey, targetInfo?.permission]);
-
-  const draft = drafts[sessionKey] ?? "";
   const sending = sendingKey === sessionKey;
   const reachable = targetInfo ? targetInfo.reachable !== false : true;
-  const canPickModelPerMessage = modelRow?.perMessage !== false;
-  const normalizedModels = useMemo(
-    () => (modelRow?.models ?? []).map(normalizeModel),
-    [modelRow?.models],
-  );
-  const activeModel =
-    normalizedModels.find((m) => m.id === model) ??
-    normalizedModels.find((m) => m.id === modelRow?.default) ??
-    null;
-  const effortOptions = activeModel?.supportedReasoningEfforts ?? [];
-  const defaultModelName =
-    normalizedModels.find((m) => m.id === modelRow?.default)?.name ??
-    modelRow?.default ??
-    null;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const addFiles = async (files: FileList | File[]) => {
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith("image/")) continue;
+      const added = await saveImage(file);
+      if (added) onAttachedImagesChange((current) => [...current, added]);
+    }
+  };
 
   const submit = async () => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && attachedImages.length === 0) || sending) return;
+    const outgoing =
+      attachedImages.length === 0
+        ? text
+        : text
+          ? `${text}\n\n[Attached images — please read these local image files]:\n${attachedImages.map((image) => `- ${image.path}`).join("\n")}`
+          : `Please inspect these attached image files:\n${attachedImages.map((image) => `- ${image.path}`).join("\n")}`;
     const keyAtSend = sessionKey;
     setSendingKey(keyAtSend);
     try {
       const ok = await onSend({
-        text,
-        model: canPickModelPerMessage && model ? model : undefined,
-        reasoningEffort:
-          effortOptions.length > 0 && effort ? effort : undefined,
+        text: outgoing,
+        model: model.value || undefined,
+        reasoningEffort: effort.value || undefined,
         permission: permission || undefined,
       });
       if (ok) {
-        setDrafts((prev) => ({ ...prev, [keyAtSend]: "" }));
+        onDraftChange(keyAtSend, "");
+        onAttachedImagesChange((current) => current.filter((image) => !attachedImages.includes(image)));
       }
     } finally {
       setSendingKey((cur) => (cur === keyAtSend ? null : cur));
@@ -93,12 +110,35 @@ export function ComposerBar({
 
   return (
     <div className="wb-composer-wrap">
-      <div className="wb-composer">
+      <div className="wb-composer" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
+        {attachedImages.length > 0 && (
+          <div className="wb-composer-images">
+            {attachedImages.map((image) => (
+              <span className="wb-image-chip" key={image.id}>
+                <img src={image.previewUrl} alt={image.name} />
+                <button
+                  type="button"
+                  aria-label={t("Remove image")}
+                  onClick={() => {
+                    onAttachedImagesChange((current) =>
+                      current.filter((item) => item.id !== image.id),
+                    );
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <textarea
           value={draft}
           onChange={(event) => {
-            const val = event.target.value;
-            setDrafts((prev) => ({ ...prev, [sessionKey]: val }));
+            onDraftChange(sessionKey, event.target.value);
+          }}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.items).map((item) => item.type.startsWith("image/") ? item.getAsFile() : null).filter((file): file is File => Boolean(file));
+            if (files.length > 0) { event.preventDefault(); void addFiles(files); }
           }}
           placeholder={
             reachable
@@ -115,61 +155,31 @@ export function ComposerBar({
         />
         <div className="wb-composer-bar">
           <div className="wb-composer-controls">
-            {canPickModelPerMessage && normalizedModels.length > 0 && (
-              <select
-                className="wb-select"
-                value={model}
-                onChange={(event) => {
-                  setModel(event.target.value);
-                  setEffort("");
-                }}
-                title={t("Model")}
-              >
-                <option value="">
-                  {defaultModelName
-                    ? `${t("Default")} (${defaultModelName})`
-                    : t("Default model")}
-                </option>
-                {normalizedModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name || m.id}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {canPickModelPerMessage && effortOptions.length > 0 && (
-              <select
-                className="wb-select"
-                value={effort}
-                onChange={(event) => setEffort(event.target.value)}
-                title={t("Reasoning effort")}
-              >
-                <option value="">
-                  {activeModel?.defaultReasoningEffort ||
-                  modelRow?.defaultReasoningEffort
-                    ? `${t("Default")} (${activeModel?.defaultReasoningEffort || modelRow?.defaultReasoningEffort})`
-                    : t("Default effort")}
-                </option>
-                {effortOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.name || opt.id}
-                  </option>
-                ))}
-              </select>
-            )}
+            <button
+              type="button"
+              className="wb-rail-btn wb-attach-btn"
+              title={t("Attach image")}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImageIcon size={15} />
+            </button>
+            <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={(event) => { if (event.target.files) void addFiles(event.target.files); event.currentTarget.value = ""; }} />
+            <ComposerChoice kind="Model" choice={model} t={t}
+              onChange={(value) => update({ model: value, effort: "" })} />
+            <ComposerChoice kind="Reasoning effort" choice={effort} t={t}
+              onChange={(value) => update({ effort: value })} />
 
             {targetInfo?.permissions && targetInfo.permissions.length > 0 && (
               <select
                 className="wb-select"
                 value={permission}
-                onChange={(event) => setPermission(event.target.value)}
+                onChange={(event) => update({ permission: event.target.value })}
                 title={t("Permission mode")}
               >
                 <option value="">{t("Its own setting")}</option>
                 {targetInfo.permissions.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {permissionLabel(opt)}
+                    {permissionLabel(opt, t)}
                   </option>
                 ))}
               </select>
@@ -185,7 +195,7 @@ export function ComposerBar({
           <button
             type="button"
             className="wb-send-btn"
-            disabled={sending || !draft.trim()}
+            disabled={sending || (!draft.trim() && attachedImages.length === 0)}
             title={t("Send")}
             onClick={() => void submit()}
           >

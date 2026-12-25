@@ -3,7 +3,7 @@ import { isChinese, type Language } from "@agent-hud/ui/format";
 const ZH_MAP: Record<string, string> = {
   "Back to Workbench": "返回工作台",
   "Toggle sidebar": "收起/展开侧边栏",
-  "New session": "新建会话",
+  "New session in this project": "在此项目新建会话",
   Statistics: "统计",
   "Switch language": "切换语言",
   "Switch appearance": "切换深浅外观",
@@ -16,18 +16,60 @@ const ZH_MAP: Record<string, string> = {
   "Loading…": "加载中…",
   "Load more": "加载更多",
   "Load more messages": "加载更多消息",
-  "Load earlier messages": "加载更多消息",
+  "Load earlier messages": "加载早期消息",
+  "Approve & accept edits": "批准并自动接受编辑",
+  "Default permission": "默认权限",
+  "Auto · never asks": "全自动·不询问",
+  "Needs confirmation": "需确认",
   "Select a session to open": "选择一个会话开始查看",
   "Pick any conversation on the left to inspect messages, approve tool calls, or send a follow-up.":
     "从左侧选择任意会话，查看对话记录、审批工具调用或继续发送回复。",
   "Needs approval": "待审批",
   Running: "运行中",
   "Return to session": "回到原客户端会话",
-  "Toggle timeline": "收起/展开时间线",
+  "Toggle inspector": "打开或收起右侧栏",
+  "Resize sidebar": "拖动调整会话栏宽度，双击恢复默认",
+  "Resize file panel": "拖动调整右侧栏宽度，双击恢复默认",
+  "Remove image": "移除图片",
+  Touched: "记录",
+  "Open folder": "打开文件夹",
+  "Back to project": "返回项目",
+  "Unable to load project files": "无法读取目录，请用「打开文件夹」重新选择。",
+  "Unable to preview this file": "无法预览此文件",
+  "Unable to reveal this item": "无法在 Finder 中显示",
+  "Unable to open folder": "无法打开文件夹",
+  "No project selected": "当前会话没有项目目录",
+  "Project files": "项目文件",
+  "Back": "返回上级目录",
+  Retry: "重试",
+  "Loading files": "正在读取文件…",
+  "This folder is empty": "文件夹为空",
+  "Reveal in Finder": "在 Finder 中显示",
+  "Some files are not shown": "目录较大，仅显示部分文件",
+  "Close preview": "关闭预览",
+  "Binary files cannot be previewed": "暂不支持此格式或文件过大，请在 Finder 中查看。",
+  "Preview truncated": "仅预览前 256 KB",
   "Loading conversation…": "正在加载对话记录…",
   "No transcript messages recorded for this session yet.":
     "该会话暂未记录可显示的对话内容。",
   Model: "模型",
+  "Not reported": "未上报",
+  "Applies to the next message": "从下一条消息生效",
+  "Change in the original client or start a new session": "当前会话不支持随消息切换，请在原客户端调整或新建会话",
+  "Choose a model when starting a session": "当前连接仅支持在新建会话时选择模型",
+  "Effort is part of the model": "思考强度由模型版本决定，无法单独切换",
+  "No session controls available": "当前会话未提供切换接口",
+  "Model list unavailable": "未获取到可选模型",
+  "No effort options for this model": "当前模型未提供可选的思考强度",
+  "Choose a model first": "请先选择模型，再设置思考强度",
+  "No reasoning": "关闭",
+  Minimal: "最低",
+  Low: "低",
+  Medium: "中",
+  High: "高",
+  "Extra high": "超高",
+  Max: "最大",
+  Ultra: "极高",
   "Default model": "默认模型",
   "Reasoning effort": "思考强度",
   "Default effort": "默认思考强度",
@@ -73,12 +115,48 @@ const ZH_MAP: Record<string, string> = {
   "Could not start session": "无法启动新会话",
   "Session started": "新会话已启动",
   Thinking: "思考过程",
+  "Thought & actions": "思考与操作",
+  "{count} thoughts": "{count} 步思考",
+  "{count} commands": "{count} 命令",
+  "{count} reads": "{count} 读取",
+  "{count} edits": "{count} 修改",
+  "{count} tools": "{count} 工具",
   waiting: "待处理",
   "Sub-agents": "子会话",
   Reply: "回复",
   Default: "默认",
   "Showing latest messages": "当前显示最新对话记录",
+  You: "你",
+  "View session": "查看原消息",
+  "Attach image": "添加图片",
+  "Archive session": "移除会话",
+  "Session archived": "已从列表移除会话",
+  Undo: "撤销",
+  "Session restored": "已恢复会话",
+  "Sort projects": "项目排序",
+  "Recent activity": "按最近活跃",
+  "Name A–Z": "按名称排序",
+  "Custom order": "自定义排序",
+  "Move up": "上移项目",
+  "Move down": "下移项目",
+  "HUD MCP": "HUD MCP",
+  CLI: "CLI 命令行",
+  "Sub-agent": "子会话",
+  "CLI delegation": "命令行调用",
+  "Started {agent} session": "发起了 {agent} 会话",
+  "{agent} replied": "{agent} 已回复",
+  "Called {agent} via CLI": "通过 CLI 调用 {agent}",
 };
+
+function interpolate(
+  template: string,
+  params?: Record<string, unknown>,
+): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (_, name) =>
+    params[name] !== undefined ? String(params[name]) : `{${name}}`,
+  );
+}
 
 export function workbenchTranslator(
   language: Language,
@@ -86,7 +164,10 @@ export function workbenchTranslator(
 ) {
   const zh = isChinese(language);
   return (key: string, params?: Record<string, unknown>): string => {
-    if (zh && key in ZH_MAP) return ZH_MAP[key];
-    return fallback(key, params);
+    if (zh && key in ZH_MAP) {
+      return interpolate(ZH_MAP[key], params);
+    }
+    const base = fallback(key, params);
+    return interpolate(base, params);
   };
 }

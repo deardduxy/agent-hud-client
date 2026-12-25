@@ -80,3 +80,8 @@ impl Runtime {
         Ok(json!({"opened":true,"action":"reveal_transcript"}))
     }
 }
+
+/// Selects a workbench item in the system file manager without executing it.
+pub fn reveal_project_item(path: &std::path::Path) -> Result<(), String> {
+    crate::NativePlatform::new()?.reveal_transcript(path)
+}

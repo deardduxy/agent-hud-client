@@ -1,5 +1,7 @@
-//! Native desktop workbench commands: host identity, reachable session
+//! Native desktop workbench commands: reachable session
 //! targets, cached model catalogs, agent-to-agent exchanges and user sends.
+mod project;
+
 use crate::held::messages;
 use agent_hud_messaging::UserTarget;
 use serde_json::{json, Value};
@@ -37,7 +39,6 @@ pub(crate) async fn workbench_request(
 
 fn answer(app: &tauri::AppHandle, method: &str, params: &Value) -> Result<Value, String> {
     match method {
-        "info" => Ok(json!({ "hostName": host_name() })),
         "targets" => messages(app)?.as_user(|messaging, host| messaging.user_sessions(host)),
         "models" => models(app, params["force"].as_bool().unwrap_or(false)),
         "exchanges" => {
@@ -46,6 +47,11 @@ fn answer(app: &tauri::AppHandle, method: &str, params: &Value) -> Result<Value,
             messages(app)?.as_user(|messaging, _| messaging.user_exchanges(client, session_id))
         }
         "send" => send(app, params),
+        "save_image" => save_image(params),
+        "project_pick" | "project_list" | "project_preview" | "project_reveal" => {
+            crate::demo::leaves_clients_alone(app)?;
+            project::request(app, method, params)
+        }
         _ => Err("Unknown workbench request".into()),
     }
 }
@@ -80,37 +86,41 @@ fn send(app: &tauri::AppHandle, params: &Value) -> Result<Value, String> {
     messages(app)?.as_user(|messaging, host| messaging.user_send(&place, text, host, now))?
 }
 
-fn host_name() -> &'static str {
-    static NAME: OnceLock<String> = OnceLock::new();
-    NAME.get_or_init(resolve_host_name)
-}
-
-fn resolve_host_name() -> String {
-    if std::env::consts::OS == "macos" {
-        if let Ok(output) = std::process::Command::new("scutil")
-            .args(["--get", "ComputerName"])
-            .output()
-        {
-            if output.status.success() {
-                let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-                if !name.is_empty() {
-                    return name;
-                }
-            }
-        }
+fn save_image(params: &Value) -> Result<Value, String> {
+    use base64::Engine;
+    let encoded = params["dataBase64"]
+        .as_str()
+        .ok_or_else(|| "Image data is missing".to_owned())?;
+    let encoded = encoded
+        .split_once(",")
+        .map(|(_, data)| data)
+        .unwrap_or(encoded);
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "Invalid image data".to_owned())?;
+    const MAX_BYTES: usize = 15 * 1024 * 1024;
+    if data.len() > MAX_BYTES {
+        return Err("Image exceeds the 15 MiB limit".to_owned());
     }
-    if let Ok(output) = std::process::Command::new("hostname").output() {
-        if output.status.success() {
-            let name = String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .trim_end_matches(".local")
-                .to_owned();
-            if !name.is_empty() {
-                return name;
-            }
-        }
-    }
-    std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_else(|_| "Agent HUD".into())
+    let mime = params["mimeType"].as_str().unwrap_or_default().to_ascii_lowercase();
+    let name = params["fileName"].as_str().unwrap_or_default().to_ascii_lowercase();
+    let ext = if mime == "image/jpeg" || mime == "image/jpg" || name.ends_with(".jpg") || name.ends_with(".jpeg") {
+        "jpg"
+    } else if mime == "image/webp" || name.ends_with(".webp") {
+        "webp"
+    } else if mime == "image/gif" || name.ends_with(".gif") {
+        "gif"
+    } else {
+        "png"
+    };
+    let dir = agent_hud_runtime::local_tools_directory()?.join("workbench-images");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}.{}", uuid::Uuid::new_v4(), ext));
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    crate::system::private_output(&mut options);
+    use std::io::Write;
+    let mut file = options.open(&path).map_err(|e| e.to_string())?;
+    file.write_all(&data).map_err(|e| e.to_string())?;
+    Ok(json!({ "path": path.to_string_lossy() }))
 }

@@ -96,8 +96,11 @@ impl Messaging {
                 // a message from here may change it to now.
                 let kind = Provider::parse(client);
                 let mode = kind.and_then(|kind| self.clients.permission_mode(kind, id));
+                let choices = kind
+                    .map(|kind| self.clients.message_choices(kind, id, By::Here))
+                    .unwrap_or_default();
                 let modes = kind
-                    .filter(|kind| self.clients.message_choices(*kind, id, By::Here).permission)
+                    .filter(|_| choices.permission)
                     .map(|kind| self.starts.permission_levels(kind))
                     .unwrap_or_default();
                 Some(json!({
@@ -116,6 +119,7 @@ impl Messaging {
                     "updatedAt": session["updatedAt"],
                     "permission": mode,
                     "permissions": modes,
+                    "messageChoices": choices,
                 }))
             })
             .collect::<Vec<_>>();

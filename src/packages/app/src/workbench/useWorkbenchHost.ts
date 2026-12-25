@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import type {
+  AttachedImage,
   ClientModelsRow,
   WorkbenchExchange,
   WorkbenchModels,
@@ -16,7 +17,6 @@ export function useWorkbenchHost(
   selectedSessionId: string | null,
   selectedSessionSource?: string | null,
 ) {
-  const [hostName, setHostName] = useState("Agent HUD");
   const [targets, setTargets] = useState<WorkbenchTargets>({
     sessions: [],
     starts: [],
@@ -26,21 +26,10 @@ export function useWorkbenchHost(
   >({});
   const [exchanges, setExchanges] = useState<WorkbenchExchange[]>([]);
 
+  const [modelsLoading, setModelsLoading] = useState(true);
   const modelsFetchedAtRef = useRef(0);
   const modelsInFlightRef = useRef(false);
   const exchangeSeqRef = useRef(0);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    void invoke<{ hostName?: string }>("workbench_request", {
-      method: "info",
-      params: {},
-    })
-      .then((res) => {
-        if (res?.hostName) setHostName(res.hostName);
-      })
-      .catch(() => {});
-  }, []);
 
   const reloadTargets = useCallback(() => {
     if (!isTauri()) return;
@@ -73,6 +62,7 @@ export function useWorkbenchHost(
       .catch(() => {})
       .finally(() => {
         modelsInFlightRef.current = false;
+        setModelsLoading(false);
       });
   }, []);
 
@@ -228,15 +218,38 @@ export function useWorkbenchHost(
     [reloadTargets],
   );
 
+  const saveImage = useCallback(async (file: File): Promise<AttachedImage | null> => {
+    if (!isTauri()) return null;
+    try {
+      const previewUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const res = await invoke<{ path?: string }>("workbench_request", {
+        method: "save_image",
+        params: { dataBase64: previewUrl.split(",")[1], mimeType: file.type, fileName: file.name },
+      });
+      return res?.path
+        ? { id: crypto.randomUUID(), path: res.path, previewUrl, name: file.name }
+        : null;
+    } catch (failure) {
+      toast.error(String(failure));
+      return null;
+    }
+  }, []);
+
   return {
-    hostName,
     targets,
     modelsByClient,
+    modelsLoading,
     exchanges,
     reloadTargets,
     reloadModels,
     reloadTargetsAndModels,
     sendToSession,
     startSession,
+    saveImage,
   };
 }

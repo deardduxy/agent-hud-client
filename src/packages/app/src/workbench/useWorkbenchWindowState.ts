@@ -72,6 +72,7 @@ export function useWorkbenchWindowState() {
     setSettingsPage,
     sidebarOpen,
     setSidebarOpen,
+    winWidth,
     splitIds,
     setSplitIds,
     toggleSplit,

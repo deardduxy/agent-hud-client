@@ -106,11 +106,29 @@ export function groupSessionsByProject(
     const node: SessionTreeNode = { session: root, children, waitingCount };
     const existing = groups.get(key);
     const latestAt = root.lastMessageAt || root.updatedAt || "";
+    const rootPath = [root.cwd, root.project].find(
+      (value): value is string =>
+        typeof value === "string" &&
+        value.trim().length > 0 &&
+        value !== "__unassigned__" &&
+        /^(?:[A-Za-z]:[\\/]|\/)/.test(value.trim()),
+    );
     if (existing) {
       existing.nodes.push(node);
-      if (latestAt > existing.latestAt) existing.latestAt = latestAt;
+      if (latestAt > existing.latestAt) {
+        existing.latestAt = latestAt;
+        existing.defaultSource = root.source;
+      }
+      if (!existing.folder && rootPath) existing.folder = rootPath;
     } else {
-      groups.set(key, { key, label, nodes: [node], latestAt });
+      groups.set(key, {
+        key,
+        label,
+        nodes: [node],
+        latestAt,
+        folder: rootPath,
+        defaultSource: root.source,
+      });
     }
   }
   return Array.from(groups.values()).sort((a, b) => {
@@ -123,7 +141,29 @@ export function groupSessionsByProject(
   });
 }
 
-export function extractQuotaBadges(snapshot: Snapshot | null): QuotaRailItem[] {
+// Vendor strings may combine a model family with a limit and an English
+// “Remaining” suffix. The user preference determines the actual percentage.
+function quotaNameZh(name: string) {
+  return (name || "Quota")
+    .replace(/\s+remaining$/i, "")
+    .replace(/current session/gi, "当前会话")
+    .replace(/all models/gi, "全部模型")
+    .replace(/Claude and GPT models/gi, "Claude 和 GPT 模型")
+    .replace(/Gemini models/gi, "Gemini 模型")
+    .replace(/five hour/gi, "5 小时")
+    .replace(/(\d+)(?:h\b|-hour)/gi, "$1 小时")
+    .replace(/(\d+)(?:d\b|-day)/gi, "$1 天")
+    .replace(/(\d+)(?:m\b|-minute)/gi, "$1 分钟")
+    .replace(/daily/gi, "每日").replace(/weekly/gi, "每周")
+    .replace(/monthly/gi, "每月").replace(/annual/gi, "年度")
+    .replace(/secondary usage limit/gi, "次级额度")
+    .replace(/\s*\b(?:usage limit|limit|quota)\b/gi, "额度")
+    .replace(/\bcredits\b/gi, "点数")
+    .replace(/Luna Reserve/g, "Luna 备用额度");
+}
+
+export function extractQuotaBadges(snapshot: Snapshot | null, language = "en"): QuotaRailItem[] {
+  const zh = language.startsWith("zh");
   if (!snapshot) return [];
   const remaining = snapshot.settings?.quotaDisplay === "remaining";
   const byVendor = new Map<string, QuotaRailItem>();
@@ -132,7 +172,7 @@ export function extractQuotaBadges(snapshot: Snapshot | null): QuotaRailItem[] {
     const vendor = quota.vendor;
     const used = Math.max(0, Math.min(100, quota.usedPercent));
     const prev = byVendor.get(vendor);
-    const prevUsed = prev?.percent ?? -1;
+    const prevUsed = prev?.usedPercent ?? -1;
     if (used >= prevUsed) {
       const shown = Math.round(remaining ? 100 - used : used);
       const tone: QuotaRailItem["tone"] =
@@ -141,10 +181,13 @@ export function extractQuotaBadges(snapshot: Snapshot | null): QuotaRailItem[] {
         id: `quota:${vendor}`,
         vendor,
         label: agentDisplayName(vendor),
-        percent: used,
+        percent: shown,
+        usedPercent: used,
         valueText: `${shown}%`,
         tone,
-        detail: `${agentDisplayName(vendor)} · ${quota.name ?? ""} ${shown}%`,
+        detail: zh
+          ? `${agentDisplayName(vendor)} · ${quotaNameZh(quota.name)} · ${remaining ? "剩余" : "已用"} ${shown}%`
+          : `${agentDisplayName(vendor)} · ${quota.name ?? ""} ${shown}%`,
       });
     }
   }
@@ -160,16 +203,50 @@ export function extractQuotaBadges(snapshot: Snapshot | null): QuotaRailItem[] {
       percent: null,
       valueText,
       tone: "balance",
-      detail: `${agentDisplayName(bill.vendor)} · ${bill.currency} ${bill.amount}`,
+      detail: `${agentDisplayName(bill.vendor)} · ${zh ? "余额 " : ""}${bill.currency} ${bill.amount}`,
     });
   }
   return Array.from(byVendor.values());
+}
+
+const CLI_AGENTS: { pattern: RegExp; client: string }[] = [
+  { pattern: /(?:^|[;&|]\s*|\s)(?:\/[^\s]*\/)?claude(?:\s|$)/, client: "claude" },
+  { pattern: /(?:^|[;&|]\s*|\s)(?:\/[^\s]*\/)?codex(?:\s|$)/, client: "codex" },
+  { pattern: /(?:^|[;&|]\s*|\s)(?:\/[^\s]*\/)?agy(?:\s|$)/, client: "antigravity" },
+  { pattern: /(?:^|[;&|]\s*|\s)(?:\/[^\s]*\/)?kimi(?:\s|$)/, client: "kimi" },
+  { pattern: /(?:^|[;&|]\s*|\s)(?:\/[^\s]*\/)?opencode(?:\s|$)/, client: "opencode" },
+];
+
+function detectCliDelegation(
+  cmd: string,
+): { client: string; summary: string } | null {
+  const trimmed = cmd.trim();
+  if (!trimmed) return null;
+  // Ignore plain read-only checks like `which claude`, `claude --version`, `ps aux | grep claude`
+  if (
+    /^(?:which|ls|cat|grep|rg|find|ps|git|head|tail|echo)\b/.test(trimmed) ||
+    /--version|--help\b/.test(trimmed)
+  ) {
+    return null;
+  }
+  for (const { pattern, client } of CLI_AGENTS) {
+    if (!pattern.test(trimmed)) continue;
+    // Extract quoted prompt if present (e.g. claude -p "..." or codex exec "...")
+    const quoted = trimmed.match(/["']([^"']{8,})["']/);
+    const summary = quoted?.[1]?.replace(/\s+/g, " ").trim() || trimmed.replace(/\s+/g, " ");
+    return {
+      client,
+      summary: summary.length > 140 ? `${summary.slice(0, 139)}…` : summary,
+    };
+  }
+  return null;
 }
 
 export function extractWorkbenchInsights(
   detail: SessionDetail | null,
   approvals: Approval[],
   exchanges: WorkbenchExchange[],
+  allSessions: Session[] = [],
 ) {
   const tasks: WorkbenchTask[] = [];
   const changeMap = new Map<string, WorkbenchFileChange>();
@@ -306,11 +383,99 @@ export function extractWorkbenchInsights(
   // Build unified Timeline
   const timeline: TimelineItem[] = [];
   const sessionSource = detail?.session.source ?? "claude";
+  const currentProject = shortProjectName(
+    detail?.session.project,
+    detail?.session.cwd,
+  );
+  const preview = (value: string | null | undefined, max = 140) => {
+    const text = (value ?? "").replace(/\s+/g, " ").trim();
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  };
+  const assistantReplies: { ts: number; text: string }[] = [];
+  for (const message of detail?.messages ?? []) {
+    const ts = Date.parse(message.timestamp ?? "") || 0;
+    if (message.isPrompt && message.text?.trim()) {
+      timeline.push({
+        id: `user:${message.id}`,
+        timestampMs: ts,
+        timeText: formatShortTime(message.timestamp),
+        kind: "user",
+        betweenAgents: false,
+        failed: false,
+        source: "user",
+        title: "You",
+        body: preview(message.text),
+        statusTone: "info",
+      });
+      continue;
+    }
+    // Collect assistant visible text replies to enrich turn previews
+    const role = (message.role || "").toLowerCase();
+    if (
+      (role === "assistant" || role === "model") &&
+      message.kind !== "thinking" &&
+      message.kind !== "tool" &&
+      !message.toolCall &&
+      !message.toolCallId &&
+      message.text?.trim()
+    ) {
+      assistantReplies.push({ ts, text: preview(message.text) });
+    }
+    // Detect CLI agent delegations from command tool calls
+    const rec = asRecord(message.toolCall);
+    if (rec) {
+      const parsed = parseToolCall(message);
+      if (parsed?.category === "command") {
+        const input =
+          asRecord(rec.input) ??
+          asRecord(rec.arguments) ??
+          asRecord(rec.params) ??
+          rec;
+        const cmd = String(
+          input?.CommandLine ?? input?.command ?? input?.cmd ?? "",
+        );
+        const cli = detectCliDelegation(cmd);
+        if (cli) {
+          // Try to locate a matching sibling session started near this timestamp
+          const matched = allSessions.find((s) => {
+            if (s.source !== cli.client || s.id === detail?.session.id) return false;
+            const sTs = Date.parse(s.startedAt || s.updatedAt || "") || 0;
+            const sameProj =
+              !currentProject ||
+              shortProjectName(s.project, s.cwd) === currentProject;
+            return sameProj && Math.abs(sTs - ts) < 10 * 60_000;
+          });
+          timeline.push({
+            id: `cli:${message.id}`,
+            timestampMs: ts,
+            timeText: formatShortTime(message.timestamp),
+            kind: "cli",
+            betweenAgents: true,
+            branch: "cli",
+            channel: "cli",
+            channelDetail: preview(cmd, 90),
+            targetSessionId: matched?.id,
+            failed: false,
+            source: cli.client,
+            title: agentDisplayName(cli.client),
+            subtitle: matched?.title || "CLI delegation",
+            body: cli.summary,
+            statusTone: "info",
+          });
+        }
+      }
+    }
+  }
   for (const turn of detail?.turns ?? []) {
     const ts = Date.parse(turn.timestamp) || 0;
     const endTs = turn.end ? Date.parse(turn.end) : 0;
     const durationText =
       endTs > ts ? formatDuration(endTs - ts) : undefined;
+    const replyMatch = assistantReplies.find(
+      (r) =>
+        r.ts >= ts - 5000 &&
+        (endTs > ts ? r.ts <= endTs + 15000 : r.ts <= ts + 180_000),
+    );
     timeline.push({
       id: `turn:${turn.id}`,
       timestampMs: ts,
@@ -320,7 +485,7 @@ export function extractWorkbenchInsights(
       failed: false,
       source: sessionSource,
       title: turn.subagent ? "Sub-agent" : agentDisplayName(sessionSource),
-      body: turn.message?.trim() || `Turn #${turn.index + 1}`,
+      body: preview(turn.message) || replyMatch?.text || `Turn #${turn.index + 1}`,
       durationText,
       statusText: turn.callCount ? `${turn.callCount} calls` : undefined,
       statusTone: "info",
@@ -334,11 +499,14 @@ export function extractWorkbenchInsights(
       timestampMs: ts,
       timeText: formatShortTime(ts),
       kind: "subagent",
-      betweenAgents: false,
+      betweenAgents: true,
+      branch: "subagent",
+      channel: "subagent",
+      targetSessionId: child.id,
       failed: child.liveFacts?.outcome === "failed",
       source: child.source,
       title: agentDisplayName(child.source),
-      subtitle: `Sub-session · ${child.title || child.id.slice(0, 8)}`,
+      subtitle: child.title || child.id.slice(0, 8),
       statusText:
         child.state === "running"
           ? "In progress"
@@ -366,6 +534,10 @@ export function extractWorkbenchInsights(
       timeText: formatShortTime(ex.sentAtMs),
       kind: "exchange",
       betweenAgents: true,
+      branch: outgoing ? "start" : "reply",
+      channel: "hud",
+      channelDetail: ex.kind === "start" ? "start_session" : "send_message",
+      targetSessionId: peer.sessionId,
       failed,
       source: peer.client || sessionSource,
       title: outgoing

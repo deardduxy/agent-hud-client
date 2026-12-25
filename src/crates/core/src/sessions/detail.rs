@@ -172,6 +172,18 @@ impl AgentHudCore {
         }
         let (log, bytes) = self.load_parser(&path)?;
         let mut session = log_session(&log, now, child);
+        // Only the selected thread, in the Codex home that owns this rollout.
+        if source == "codex" {
+            let home = self
+                .provider_roots
+                .iter()
+                .find(|(root, provider)| *provider == "codex" && path.starts_with(root))
+                .and_then(|(root, _)| root.parent());
+            if let Some((model, effort)) = home.and_then(|home| codex_settings(home, id)) {
+                session["currentModel"] = json!(model);
+                session["reasoningEffort"] = json!(effort);
+            }
+        }
         self.presentation(now).overlay(
             &mut session,
             metering::date_ms(&log.updated),
@@ -312,4 +324,42 @@ impl crate::AgentHudCore {
         }
         Ok(path)
     }
+}
+
+// The session log identifies the last response, which can precede a model change.
+// Older versions and busy databases simply leave these optional fields unknown.
+fn codex_settings(home: &std::path::Path, id: &str) -> Option<(Option<String>, Option<String>)> {
+    use rusqlite::{Connection, OpenFlags};
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let db = Connection::open_with_flags(home.join("state_5.sqlite"), flags).ok()?;
+    db.busy_timeout(std::time::Duration::ZERO).ok()?;
+    db.query_row(
+        "SELECT model, reasoning_effort FROM threads WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .ok()
+}
+
+#[test]
+fn codex_settings_only_read_the_selected_thread() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("state_5.sqlite");
+    assert_eq!(codex_settings(home.path(), "one"), None);
+    assert!(!file.exists());
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute_batch(
+        "CREATE TABLE threads(id TEXT PRIMARY KEY, model TEXT, reasoning_effort TEXT);
+         INSERT INTO threads VALUES ('one','m1','high'), ('two','m2',NULL);",
+    )
+    .unwrap();
+    assert_eq!(
+        codex_settings(home.path(), "one"),
+        Some((Some("m1".into()), Some("high".into())))
+    );
+    assert_eq!(
+        codex_settings(home.path(), "two"),
+        Some((Some("m2".into()), None))
+    );
+    assert_eq!(codex_settings(home.path(), "missing"), None);
 }

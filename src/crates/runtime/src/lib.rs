@@ -46,7 +46,7 @@ pub use agent_hud_platform::registered_applications;
 #[cfg(target_os = "windows")]
 pub use agent_hud_platform::windows_session;
 pub use agent_hud_platform::CollectionGate;
-pub use open::{open_cached_session, CachedOpen};
+pub use open::{open_cached_session, reveal_project_item, CachedOpen};
 /// An agent's name as the windows show it, by its id.
 pub fn agent_name(id: &str) -> Option<&'static str> {
     agent_hud_core::by_id(id).map(|agent| agent.name)

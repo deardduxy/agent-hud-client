@@ -32,6 +32,8 @@ export interface Session {
   model: string;
   /** The model as people read it ("Opus 4.5"), from Core; `model` is the logged id. */
   modelName?: string | null;
+  currentModel?: string | null;
+  reasoningEffort?: string | null;
   /** From Core: the vendor the session's calls are listed under, as Open names it ("Claude", "GitHub Copilot"). */
   vendorName?: string;
   cwd: string | null;

@@ -152,7 +152,7 @@ export function ApprovalCard({
                 void submit({ kind: "approve_plan", acceptEdits: true })
               }
             >
-              批准并自动接受编辑
+              {t("Approve & accept edits")}
             </button>
             <button
               type="button"

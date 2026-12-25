@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BarChart2,
   ChevronDown,
   ChevronRight,
   ExternalLink,
   GitBranch,
   PanelRight,
   Plus,
+  PanelLeft,
+  Sparkles,
 } from "lucide-react";
 import { HUDArtwork } from "@agent-hud/hud/HUDArtwork";
 import type {
@@ -17,14 +18,62 @@ import type {
 } from "@agent-hud/protocol";
 import { ApprovalCard } from "./ApprovalCard";
 import { buildConversationBlocks } from "./blocks";
-import { ComposerBar } from "./ComposerBar";
+import { ComposerBar, type ComposerPrefs } from "./ComposerBar";
 import {
   agentDisplayName,
   formatShortTime,
   shortProjectName,
 } from "./extract";
 import { MarkdownContent } from "./MarkdownContent";
-import type { ClientModelsRow, ReachableSessionTarget } from "./types";
+import type {
+  AttachedImage,
+  ClientModelsRow,
+  QuotaRailItem,
+  ReachableSessionTarget,
+} from "./types";
+
+function HeaderQuotas({
+  quotas,
+  light,
+  selectedSource,
+  onSelectSource,
+}: {
+  quotas: QuotaRailItem[];
+  light: boolean;
+  selectedSource?: string | null;
+  onSelectSource?: (source: string | null) => void;
+}) {
+  if (quotas.length === 0) return null;
+  return (
+    <div className="wb-header-quotas">
+      {quotas.slice(0, 5).map((item) => {
+        const color =
+          item.tone === "critical"
+            ? "#ef4444"
+            : item.tone === "warning"
+              ? "#f59e0b"
+              : item.tone === "balance"
+                ? "#38bdf8"
+                : "#22c55e";
+        const active = selectedSource === item.vendor;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className={`wb-header-quota-pill ${active ? "is-selected" : ""}`}
+            title={item.detail}
+            onClick={() => onSelectSource?.(active ? null : item.vendor)}
+          >
+            <HUDArtwork source={item.vendor} size={14} light={light} />
+            <span className="wb-header-quota-val" style={{ color }}>
+              {item.valueText}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function ConversationPane({
   light,
@@ -35,18 +84,30 @@ export function ConversationPane({
   approvals,
   targetInfo,
   modelRow,
+  modelsLoading,
+  quotas = [],
+  selectedSource,
+  onSelectSource,
   inspectorOpen,
+  sidebarOpen,
+  onToggleSidebar,
   onToggleInspector,
   onSelectSession,
   onOpenNativeSession,
-  onOpenStatistics,
   onOpenLink,
   onNewSession,
   onLoadMoreMessages,
   onLoadEarlierMessages,
   loadingMessages,
   onAnswerApproval,
+  draft,
+  onDraftChange,
+  composerPrefs,
+  onComposerPrefsChange,
   onSend,
+  saveImage,
+  attachedImages,
+  onAttachedImagesChange,
   t,
 }: {
   light: boolean;
@@ -57,23 +118,35 @@ export function ConversationPane({
   approvals: Approval[];
   targetInfo: ReachableSessionTarget | null;
   modelRow: ClientModelsRow | null;
+  modelsLoading: boolean;
+  quotas?: QuotaRailItem[];
+  selectedSource?: string | null;
+  onSelectSource?: (source: string | null) => void;
   inspectorOpen: boolean;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
   onToggleInspector: () => void;
   onSelectSession: (session: Session) => void;
   onOpenNativeSession: (id: string) => void;
-  onOpenStatistics: (sessionId: string) => void;
   onOpenLink: (url: string) => void;
   onNewSession: () => void;
   onLoadMoreMessages: () => void;
   onLoadEarlierMessages?: () => void;
   loadingMessages: boolean;
   onAnswerApproval: (id: string, decision: RequestDecision) => Promise<void>;
+  draft: string;
+  onDraftChange: (sessionKey: string, value: string) => void;
+  composerPrefs?: ComposerPrefs;
+  onComposerPrefsChange: (sessionKey: string, next: ComposerPrefs) => void;
   onSend: (opts: {
     text: string;
     model?: string;
     reasoningEffort?: string;
     permission?: string;
   }) => Promise<boolean>;
+  saveImage: (file: File) => Promise<AttachedImage | null>;
+  attachedImages: AttachedImage[];
+  onAttachedImagesChange: (update: (images: AttachedImage[]) => AttachedImage[]) => void;
   t: (key: string, params?: Record<string, unknown>) => string;
 }) {
   const [showSubagents, setShowSubagents] = useState(false);
@@ -111,20 +184,39 @@ export function ConversationPane({
     }
   }, [session?.id, detail?.session.id, loading, blocks.length, approvals.length]);
 
+  const fileToggle = (
+    <button
+      type="button"
+      className={`wb-rail-btn ${inspectorOpen ? "is-active" : ""}`}
+      style={{ width: 28, height: 28 }}
+      title={t("Toggle inspector")}
+      aria-label={t("Toggle inspector")}
+      aria-expanded={inspectorOpen}
+      onClick={onToggleInspector}
+    >
+      <PanelRight size={15} />
+    </button>
+  );
+
   if (!session) {
     return (
       <main className="wb-main">
         <div className="wb-main-header" data-tauri-drag-region>
+          {!sidebarOpen && (
+            <>
+              <button type="button" className="wb-rail-btn" title={t("Toggle sidebar")} onClick={onToggleSidebar}><PanelLeft size={16} /></button>
+              <button type="button" className="wb-rail-btn" title={t("New session")} onClick={onNewSession}><Plus size={15} /></button>
+            </>
+          )}
           <span className="wb-main-title">Agent HUD</span>
           <div className="wb-header-actions">
-            <button
-              type="button"
-              className="wb-btn-secondary"
-              onClick={onNewSession}
-            >
-              <Plus size={13} />
-              <span>{t("New session")}</span>
-            </button>
+            <HeaderQuotas
+              quotas={quotas}
+              light={light}
+              selectedSource={selectedSource}
+              onSelectSource={onSelectSource}
+            />
+            {fileToggle}
           </div>
         </div>
         <div className="wb-empty">
@@ -157,6 +249,10 @@ export function ConversationPane({
     <main className="wb-main">
       <header className="wb-main-header" data-tauri-drag-region>
         <div className="wb-main-title-wrap">
+          {!sidebarOpen && <>
+            <button type="button" className="wb-rail-btn wb-sidebar-toggle" title={t("Toggle sidebar")} onClick={onToggleSidebar}><PanelLeft size={16} /></button>
+            <button type="button" className="wb-rail-btn" title={t("New session")} onClick={onNewSession}><Plus size={15} /></button>
+          </>}
           <HUDArtwork source={session.source} size={22} light={light} />
           <div style={{ minWidth: 0 }}>
             <div className="wb-main-title">
@@ -171,8 +267,13 @@ export function ConversationPane({
             </div>
           </div>
         </div>
-
         <div className="wb-header-actions">
+          <HeaderQuotas
+            quotas={quotas}
+            light={light}
+            selectedSource={selectedSource}
+            onSelectSource={onSelectSource}
+          />
           {pendingApprovals.length > 0 && (
             <span className="wb-status-badge is-warning">
               {t("Needs approval")}
@@ -190,24 +291,7 @@ export function ConversationPane({
           >
             <ExternalLink size={14} />
           </button>
-          <button
-            type="button"
-            className="wb-rail-btn"
-            style={{ width: 28, height: 28 }}
-            title={t("Statistics")}
-            onClick={() => onOpenStatistics(session.id)}
-          >
-            <BarChart2 size={15} />
-          </button>
-          <button
-            type="button"
-            className={`wb-rail-btn ${inspectorOpen ? "is-active" : ""}`}
-            style={{ width: 28, height: 28 }}
-            title={t("Toggle timeline")}
-            onClick={onToggleInspector}
-          >
-            <PanelRight size={15} />
-          </button>
+          {fileToggle}
         </div>
       </header>
 
@@ -270,7 +354,7 @@ export function ConversationPane({
                 disabled={loading}
                 onClick={onLoadEarlierMessages}
               >
-                加载早期消息
+                {t("Load earlier messages")}
               </button>
             )}
           </div>
@@ -304,91 +388,29 @@ export function ConversationPane({
             );
           }
 
-          if (block.kind === "thinking") {
-            const open = Boolean(expandedTools[block.id]);
-            return (
-              <div key={block.id} style={{ display: "grid", gap: 6 }}>
-                <button
-                  type="button"
-                  className="wb-tool-summary"
-                  onClick={() =>
-                    setExpandedTools((prev) => ({
-                      ...prev,
-                      [block.id]: !prev[block.id],
-                    }))
-                  }
-                >
-                  <span>{t("Thinking")}</span>
-                  {open ? (
-                    <ChevronDown size={13} />
-                  ) : (
-                    <ChevronRight size={13} />
-                  )}
-                </button>
-                {open && (
-                  <div
-                    className="wb-code-box"
-                    style={{
-                      fontFamily: "inherit",
-                      color: "var(--wb-text-secondary)",
-                    }}
-                  >
-                    {block.text}
-                  </div>
-                )}
-              </div>
-            );
-          }
-
-          if (block.kind === "tools" && block.tools) {
-            const edits = block.tools.filter((x) => x.category === "edit").length;
-            const cmds = block.tools.filter((x) => x.category === "command").length;
-            const reads = block.tools.filter((x) => x.category === "read").length;
-            const others = block.tools.length - edits - cmds - reads;
-            const added = block.tools.reduce((s, x) => s + x.added, 0);
-            const removed = block.tools.reduce((s, x) => s + x.removed, 0);
+          if (block.kind === "activity") {
+            const tools = block.tools ?? [];
+            const edits = tools.filter((x) => x.category === "edit").length;
+            const cmds = tools.filter((x) => x.category === "command").length;
+            const reads = tools.filter((x) => x.category === "read").length;
+            const others = tools.length - edits - cmds - reads;
+            const added = tools.reduce((s, x) => s + x.added, 0);
+            const removed = tools.reduce((s, x) => s + x.removed, 0);
             const parts: string[] = [];
-            if (edits) parts.push(`${edits} edits`);
-            if (cmds) parts.push(`${cmds} commands`);
-            if (reads) parts.push(`${reads} reads`);
-            if (others) parts.push(`${others} tools`);
+            if (block.thoughtCount) parts.push(t("{count} thoughts", { count: block.thoughtCount }));
+            if (cmds) parts.push(t("{count} commands", { count: cmds }));
+            if (reads) parts.push(t("{count} reads", { count: reads }));
+            if (edits) parts.push(t("{count} edits", { count: edits }));
+            if (others) parts.push(t("{count} tools", { count: others }));
             const open = Boolean(expandedTools[block.id]);
-
-            return (
-              <div key={block.id} style={{ display: "grid", gap: 6 }}>
-                <button
-                  type="button"
-                  className="wb-tool-summary"
-                  onClick={() =>
-                    setExpandedTools((prev) => ({
-                      ...prev,
-                      [block.id]: !prev[block.id],
-                    }))
-                  }
-                >
-                  <span>{parts.join(" · ")}</span>
-                  {added > 0 && <span className="wb-diff-add">+{added}</span>}
-                  {removed > 0 && (
-                    <span className="wb-diff-del">-{removed}</span>
-                  )}
-                  {open ? (
-                    <ChevronDown size={13} />
-                  ) : (
-                    <ChevronRight size={13} />
-                  )}
-                </button>
-                {open && (
-                  <div className="wb-code-box">
-                    {block.tools.map((item) => (
-                      <div key={item.id} style={{ marginBottom: 4 }}>
-                        <strong>{item.name}</strong>
-                        {item.target ? `: ${item.target}` : ""}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
+            return <div className="wb-activity" key={block.id}>
+              <button type="button" className="wb-tool-summary wb-activity-summary" onClick={() => setExpandedTools((prev) => ({ ...prev, [block.id]: !prev[block.id] }))}>
+                <Sparkles size={13} /><span>{t("Thought & actions")}{parts.length ? ` · ${parts.join(" · ")}` : ""}</span>
+                {added > 0 && <span className="wb-diff-add">+{added}</span>}{removed > 0 && <span className="wb-diff-del">-{removed}</span>}
+                {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              </button>
+              {open && <div className="wb-activity-details">{(block.steps ?? []).map((step) => step.kind === "thinking" ? <div className="wb-activity-step" key={step.id}><span className="wb-activity-step-label">{t("Thinking")}</span><span>{step.text}</span></div> : <div className="wb-activity-step" key={step.id}><span className="wb-activity-step-label">{step.tools?.map((item) => `${item.name}${item.target ? `: ${item.target}` : ""}`).join(" · ")}</span></div>)}</div>}
+            </div>;
           }
 
           return (
@@ -432,11 +454,18 @@ export function ConversationPane({
       </div>
 
       <ComposerBar
-        sessionId={session.id}
-        source={session.source}
+        session={detail?.session.id === session.id ? detail.session : session}
+        modelsLoading={modelsLoading}
         targetInfo={targetInfo}
         modelRow={modelRow}
+        draft={draft}
+        onDraftChange={onDraftChange}
+        prefs={composerPrefs}
+        onPrefsChange={onComposerPrefsChange}
         onSend={onSend}
+        saveImage={saveImage}
+        attachedImages={attachedImages}
+        onAttachedImagesChange={onAttachedImagesChange}
         t={t}
       />
     </main>
