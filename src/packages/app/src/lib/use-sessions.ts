@@ -161,6 +161,8 @@ export function useSessionDetail(
   /** The snapshot's number for what is archived: the detail says whether its
    * session is, which a list without that session never tells. */
   archived?: number,
+  /** Load the latest tail messages instead of starting from byte 0. */
+  tail = false,
 ) {
   const actionRef = useRef(action);
   actionRef.current = action;
@@ -171,6 +173,7 @@ export function useSessionDetail(
     facts: string;
     refresh: number;
     turn: string | null;
+    tail: boolean;
   } | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const current = useRef(detail);
@@ -198,18 +201,25 @@ export function useSessionDetail(
       saved?.id === id &&
       saved.facts === facts &&
       saved.refresh === refresh &&
-      saved.turn === turn
+      saved.turn === turn &&
+      saved.tail === tail
     ) {
       setLoading(false);
       return;
     }
     if (!current.current) setLoading(true);
     setError(null);
+    const params: Record<string, unknown> = { id };
+    if (turn) params.turn = turn;
+    if (tail) {
+      params.messageTail = true;
+      params.messageLimit = 200;
+    }
     void actionRef
-      .current("session_detail", turn ? { id, turn } : { id })
+      .current("session_detail", params)
       .then((value) => {
         if (sequence.current !== version) return;
-        successful.current = { id, facts, refresh, turn };
+        successful.current = { id, facts, refresh, turn, tail };
         setDetail(value as SessionDetail);
       })
       .catch((failure: unknown) => {
@@ -221,7 +231,7 @@ export function useSessionDetail(
     return () => {
       sequence.current += 1;
     };
-  }, [id, facts, active, refresh, turn]);
+  }, [id, facts, active, refresh, turn, tail]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const moreMessages = useRef(false);
   const loadMessages = useCallback(async () => {

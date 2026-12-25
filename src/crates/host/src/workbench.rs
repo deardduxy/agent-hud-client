@@ -1,0 +1,116 @@
+//! Native desktop workbench commands: host identity, reachable session
+//! targets, cached model catalogs, agent-to-agent exchanges and user sends.
+use crate::held::messages;
+use agent_hud_messaging::UserTarget;
+use serde_json::{json, Value};
+use std::{
+    sync::{Mutex, OnceLock, PoisonError},
+    time::{Duration, Instant},
+};
+
+const MODELS_CACHE_TTL: Duration = Duration::from_secs(60);
+
+struct ModelsCache {
+    fetched_at: Instant,
+    payload: Value,
+}
+
+fn models_cache() -> &'static Mutex<Option<ModelsCache>> {
+    static CACHE: OnceLock<Mutex<Option<ModelsCache>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_request(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    method: String,
+    params: Value,
+) -> Result<Value, String> {
+    if window.label() != "main" {
+        return Err("仅主客户端窗口允许访问工作台接口".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || answer(&app, &method, &params))
+        .await
+        .map_err(|_| "The workbench request worker stopped".to_owned())?
+}
+
+fn answer(app: &tauri::AppHandle, method: &str, params: &Value) -> Result<Value, String> {
+    match method {
+        "info" => Ok(json!({ "hostName": host_name() })),
+        "targets" => messages(app)?.as_user(|messaging, host| messaging.user_sessions(host)),
+        "models" => models(app, params["force"].as_bool().unwrap_or(false)),
+        "exchanges" => {
+            let client = params["client"].as_str();
+            let session_id = params["sessionId"].as_str().unwrap_or_default();
+            messages(app)?.as_user(|messaging, _| messaging.user_exchanges(client, session_id))
+        }
+        "send" => send(app, params),
+        _ => Err("Unknown workbench request".into()),
+    }
+}
+
+fn models(app: &tauri::AppHandle, force: bool) -> Result<Value, String> {
+    if !force {
+        let guard = models_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = guard.as_ref() {
+            if entry.fetched_at.elapsed() < MODELS_CACHE_TTL {
+                return Ok(entry.payload.clone());
+            }
+        }
+    }
+    let fresh = messages(app)?.as_user(|messaging, host| messaging.user_models(host))??;
+    let mut guard = models_cache().lock().unwrap_or_else(PoisonError::into_inner);
+    *guard = Some(ModelsCache {
+        fetched_at: Instant::now(),
+        payload: fresh.clone(),
+    });
+    Ok(fresh)
+}
+
+fn send(app: &tauri::AppHandle, params: &Value) -> Result<Value, String> {
+    crate::demo::leaves_clients_alone(app)?;
+    let text = params["text"].as_str().unwrap_or_default();
+    if text.trim().is_empty() {
+        return Err(agent_hud_runtime::l10n::tr("There is nothing to send."));
+    }
+    let place: UserTarget = serde_json::from_value(params["target"].clone())
+        .map_err(|_| "The workbench named no target to send to".to_owned())?;
+    let now = chrono::Utc::now().timestamp_millis();
+    messages(app)?.as_user(|messaging, host| messaging.user_send(&place, text, host, now))?
+}
+
+fn host_name() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(resolve_host_name)
+}
+
+fn resolve_host_name() -> String {
+    if std::env::consts::OS == "macos" {
+        if let Ok(output) = std::process::Command::new("scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+        {
+            if output.status.success() {
+                let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                if !name.is_empty() {
+                    return name;
+                }
+            }
+        }
+    }
+    if let Ok(output) = std::process::Command::new("hostname").output() {
+        if output.status.success() {
+            let name = String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .trim_end_matches(".local")
+                .to_owned();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| "Agent HUD".into())
+}

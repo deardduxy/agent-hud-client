@@ -10,7 +10,12 @@ fn row(item: LineItem) -> Value {
         let name = (!tool.name.is_empty()).then_some(tool.name);
         json!({"id":tool.id,"name":name,"arguments":tool.arguments})
     });
-    json!({"id":item.id,"parentId":item.parent,"role":item.role.as_str(),"text":item.text,"timestamp":item.timestamp,"toolCallId":item.tool_call_id,"toolCall":tool,"isPrompt":item.is_prompt})
+    let kind = match item.kind {
+        agent_hud_agents::transcript::items::LineKind::Text => "text",
+        agent_hud_agents::transcript::items::LineKind::Tool => "tool",
+        agent_hud_agents::transcript::items::LineKind::Thinking => "thinking",
+    };
+    json!({"id":item.id,"parentId":item.parent,"role":item.role.as_str(),"kind":kind,"text":item.text,"timestamp":item.timestamp,"toolCallId":item.tool_call_id,"toolCall":tool,"isPrompt":item.is_prompt})
 }
 pub(crate) fn page(
     path: &Path,
@@ -98,6 +103,7 @@ pub(crate) fn page(
     }
     let mut messages = Vec::new();
     let mut complete = false;
+    let mut drained = false;
     while budget > 0 && (tail || messages.len() < limit) {
         let (bytes, count, ended) =
             line(reader).map_err(|_| tr!("Could not read the selected session transcript"))?;
@@ -121,6 +127,7 @@ pub(crate) fn page(
             }
             if tail && messages.len() > limit {
                 messages.drain(..messages.len() - limit);
+                drained = true;
             }
         }
     }
@@ -133,7 +140,7 @@ pub(crate) fn page(
         }
     }
     Ok(
-        json!({"messages":messages,"messageCursor":cursor,"nextMessageCursor":(tail||!complete).then_some(position),"endMessageCursor":position,"messagesTruncatedBefore":tail&&cursor>0,"messagesPending":false,"messagesComplete":complete}),
+        json!({"messages":messages,"messageCursor":cursor,"nextMessageCursor":(tail||!complete).then_some(position),"endMessageCursor":position,"messagesTruncatedBefore":tail&&cursor>0,"messagesTrimmedByLimit":drained,"messagesPending":false,"messagesComplete":complete}),
     )
 }
 
@@ -257,6 +264,7 @@ pub(super) fn archive_tail(
     }
     let reader_items = items::of(source);
     let mut messages = Vec::new();
+    let mut drained = false;
     for (start, bytes) in kept {
         if bytes.len() > MAX_LINE {
             continue;
@@ -271,12 +279,13 @@ pub(super) fn archive_tail(
             }
             if messages.len() > limit {
                 messages.drain(..messages.len() - limit);
+                drained = true;
             }
         }
     }
     context.cursor = position;
     contexts.keep(context);
     Ok(
-        json!({"messages":messages,"messageCursor":cursor,"nextMessageCursor":position,"endMessageCursor":position,"messagesTruncatedBefore":cursor>0,"messagesPending":false,"messagesComplete":true}),
+        json!({"messages":messages,"messageCursor":cursor,"nextMessageCursor":position,"endMessageCursor":position,"messagesTruncatedBefore":cursor>0,"messagesTrimmedByLimit":drained,"messagesPending":false,"messagesComplete":true}),
     )
 }

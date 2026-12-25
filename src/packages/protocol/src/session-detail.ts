@@ -6,6 +6,7 @@ export interface SessionMessage {
   id: string;
   parentId: string | null;
   role: string;
+  kind?: "text" | "tool" | "thinking";
   text: string | null;
   timestamp: string | null;
   toolCallId: string | null;
@@ -147,6 +148,8 @@ export interface SessionDetail {
   usage?: StatisticsTokens & { total: number };
   messages?: SessionMessage[];
   nextMessageCursor?: number | null;
+  messagesTruncatedBefore?: boolean;
+  messagesTrimmedByLimit?: boolean;
   messagesPending?: boolean;
   messageNotice?: string;
   messagesComplete?: boolean;

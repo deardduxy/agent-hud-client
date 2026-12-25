@@ -28,7 +28,7 @@ import { snapshotLanguage } from "@agent-hud/ui/format";
 import type { AgentPluginItem } from "./settings/agent-plugins/types";
 import type { AppExtensionPage } from "./settings/pages";
 import type { ProductGuide } from "./guide/plan";
-import { SettingsWindow } from "./settings/SettingsWindow";
+import { WorkbenchWindow } from "./workbench/WorkbenchWindow";
 import { SourceMenu } from "./SourceMenu";
 import { StatisticsWindow } from "./StatisticsWindow";
 import { hudEndsLink } from "./lib/hud-ends-link";
@@ -329,7 +329,9 @@ function AppContent({
     selectedId !== "all" && Object.keys(ownPanelSurface ?? {}).length > 0;
   return provide(
     <PanelServicesProvider value={panelServices}>
-      <SettingsWindow
+      <WorkbenchWindow
+        act={act}
+        windowActive={windowActive}
         extensionPages={extensionPages}
         guide={guide}
         agentPlugins={agentPlugins}

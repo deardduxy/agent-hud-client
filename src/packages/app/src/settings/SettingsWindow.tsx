@@ -10,7 +10,7 @@ import {
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { CircleHelp } from "lucide-react";
+import { ArrowLeft, CircleHelp } from "lucide-react";
 import { Toaster } from "sonner";
 import { Button } from "@agent-hud/ui/components/button";
 import { TooltipProvider } from "@agent-hud/ui/components/tooltip";
@@ -86,6 +86,8 @@ export function SettingsWindow({
   ownPanelSurface,
   preferences,
   onPreferences,
+  onBackToWorkbench,
+  initialPage,
 }: {
   extensionPages: AppExtensionPage[];
   guide?: ProductGuide;
@@ -113,6 +115,8 @@ export function SettingsWindow({
   ownPanelSurface?: PanelSurface;
   preferences: Record<string, SourcePreferences>;
   onPreferences: (source: string, patch: SourcePreferences) => Promise<unknown>;
+  onBackToWorkbench?: () => void;
+  initialPage?: string | null;
 }) {
   const t = useT();
   const { language } = useFormat();
@@ -152,6 +156,10 @@ export function SettingsWindow({
     if (!isTauri()) return;
     void getVersion().then(setRunningVersion);
   }, []);
+  useEffect(() => {
+    if (initialPage) go(initialPage);
+  }, [initialPage]);
+
   // A page the host asked for (the update notice opens Updates): taken when
   // Settings starts and whenever the host asks again.
   useEffect(() => {
@@ -180,6 +188,20 @@ export function SettingsWindow({
           <WindowCaption />
           <aside className="apple-sidebar">
             <div className="sidebar-drag-space" data-tauri-drag-region />
+            {onBackToWorkbench && (
+              <button
+                type="button"
+                className="wb-back-btn"
+                onClick={onBackToWorkbench}
+              >
+                <ArrowLeft size={14} />
+                <span>
+                  {language.startsWith("zh")
+                    ? "返回工作台"
+                    : t("Back to Workbench")}
+                </span>
+              </button>
+            )}
             <nav aria-label={t("Settings")}>
               {pageGroups.map((group) => {
                 const items = allPages.filter((item) => item.group === group);

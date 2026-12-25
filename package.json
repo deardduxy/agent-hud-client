@@ -5,7 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {
-    "dev": "pnpm --filter @agent-hud/desktop run dev",
+    "dev": "pnpm --filter @agent-hud/desktop run dev:desktop",
+    "dev:web": "pnpm --filter @agent-hud/desktop run dev",
     "build": "pnpm --filter @agent-hud/desktop run build && pnpm --filter @agent-hud/mcp run build",
     "desktop:build": "node src/tooling/build.mjs --component desktop",
     "engine:build": "node src/tooling/build.mjs --component engine --debug",

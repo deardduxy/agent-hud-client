@@ -2,11 +2,15 @@
 use super::*;
 
 impl Messaging {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn user_start(
         &mut self,
         client: &str,
         folder: &str,
         permission: Option<&str>,
+        model: Option<&str>,
+        reasoning_effort: Option<&str>,
+        request_id: Option<String>,
         text: &str,
         surface: &Surface,
         host: &Host<'_>,
@@ -43,12 +47,18 @@ impl Messaging {
         let receipt = self.starts.start_as(
             StartRequest {
                 provider,
-                request_id: uuid::Uuid::new_v4().to_string(),
+                request_id: request_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
                 text: text.to_owned(),
                 folder,
                 title: Some(title_of(text)),
-                model: None,
-                reasoning_effort: None,
+                model: model
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_owned),
+                reasoning_effort: reasoning_effort
+                    .map(str::trim)
+                    .filter(|e| !e.is_empty())
+                    .map(str::to_owned),
                 app: None,
                 permission: permission.map(str::to_owned),
             },

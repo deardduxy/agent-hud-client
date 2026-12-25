@@ -59,7 +59,7 @@ pub use pick_up::{replies_settled, replies_wait, MOST_WAIT_S};
 pub use preferences::{Preferences, Replies, Steering, DEFAULT_LIMIT};
 pub use sender_commit::with_sender_commit;
 pub use transcript::{StoredTurn, Turns};
-pub use user::UserTarget;
+pub use user::{UserTarget, UserTurnProbe};
 pub use wake::hand_over;
 pub use words::not_taken;
 

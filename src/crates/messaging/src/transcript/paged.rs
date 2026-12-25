@@ -124,7 +124,8 @@ pub(super) fn answer(host: &Host<'_>, message: &Message) -> Option<Found> {
             later = true;
             return false;
         }
-        if same && row["role"] == "assistant" && row["toolCall"].is_null() {
+        let is_text = row["kind"].as_str().is_none_or(|kind| kind == "text");
+        if same && row["role"] == "assistant" && row["toolCall"].is_null() && is_text {
             if let Some(text) = row["text"].as_str().filter(|text| !text.trim().is_empty()) {
                 last = Some(text.to_owned());
             }
@@ -170,11 +171,18 @@ pub(super) fn answer(host: &Host<'_>, message: &Message) -> Option<Found> {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned);
     }
+    let outcome = if done && latest {
+        live.and_then(|live| live["outcome"].as_str())
+            .map(str::to_owned)
+    } else {
+        None
+    };
     Some(Found {
         turn: found,
         done,
         answer: if done { last } else { None },
         ended_at: if done && latest { ended_at } else { None },
+        outcome,
     })
 }
 
@@ -216,6 +224,11 @@ fn live_answer(live: &Value, message: &Message) -> Option<Found> {
     } else {
         None
     };
+    let outcome = if done {
+        live["outcome"].as_str().map(str::to_owned)
+    } else {
+        None
+    };
     Some(Found {
         turn: Turn {
             id: live_id
@@ -226,6 +239,7 @@ fn live_answer(live: &Value, message: &Message) -> Option<Found> {
         done,
         answer,
         ended_at,
+        outcome,
     })
 }
 
@@ -423,5 +437,43 @@ mod tests {
         }))
         .unwrap();
         assert!(answer(&host, &message).is_none());
+    }
+
+    #[test]
+    fn thinking_and_tool_rows_are_excluded_from_assistant_answer() {
+        let query = |_: &str, _: Value| -> crate::Result<Value> {
+            Ok(json!({
+                "messageCursor": 0,
+                "nextMessageCursor": 100,
+                "messagesComplete": true,
+                "messages": [
+                    {"role": "user", "isPrompt": true, "turnId": "t1", "text": "[Agent HUD · from Claude Code · t · m-1]\n\nhi"},
+                    {"role": "assistant", "kind": "text", "turnId": "t1", "text": "real final answer"},
+                    {"role": "assistant", "kind": "thinking", "turnId": "t1", "text": "internal monologue"},
+                    {"role": "assistant", "kind": "tool", "turnId": "t1", "text": "tool trace"}
+                ]
+            }))
+        };
+        let snapshot = json!({"sessions": [{
+            "id": "antigravity:s1",
+            "liveFacts": {"turnId": "t1", "endedAt": "2026-10-28T00:00:05Z", "outcome": "completed"}
+        }]});
+        let host = Host {
+            snapshot: &snapshot,
+            query: &query,
+            conversations: None,
+        };
+        let message: Message = serde_json::from_value(json!({
+            "id": "m-1", "kind": "send", "chain": "m-1", "count": 1,
+            "from": {"client": "claude", "sessionId": "c", "title": "t"},
+            "to": {"client": "antigravity", "sessionId": "antigravity:s1", "title": "a"},
+            "form": "labelled", "replyTo": null, "requestId": "m-1",
+            "sentAtMs": 1, "cursor": 0, "fingerprint": "f", "state": "started"
+        }))
+        .unwrap();
+        let found = answer(&host, &message).unwrap();
+        assert!(found.done);
+        assert_eq!(found.answer.as_deref(), Some("real final answer"));
+        assert_eq!(found.outcome.as_deref(), Some("completed"));
     }
 }

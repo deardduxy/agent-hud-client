@@ -41,6 +41,7 @@ mod tray;
 mod web_sign_in;
 mod window_caption;
 mod window_events;
+mod workbench;
 
 use service::Service;
 
@@ -157,6 +158,7 @@ pub fn run_with_options(
                 coordinator::hud_update_notice,
                 coordinator::open_update,
                 web_sign_in::web_sign_in,
+                workbench::workbench_request,
             ];
             // A sign-in window shows another site's page: none of Agent
             // HUD's commands answer it, whatever its capabilities say.

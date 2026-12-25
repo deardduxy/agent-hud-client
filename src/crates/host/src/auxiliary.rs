@@ -62,6 +62,23 @@ pub(crate) fn show(app: &tauri::AppHandle) {
     });
 }
 
+/// Brings the main window forward and returns it to the Workbench view.
+pub(crate) fn show_workbench(app: &tauri::AppHandle) {
+    *app.state::<AuxiliaryWindows>()
+        .page
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = show_settings(&app) {
+            eprintln!("Agent HUD Workbench: {error}");
+        }
+        if let Err(error) = app.emit_to("main", "workbench:show", ()) {
+            eprintln!("Agent HUD Workbench, switching view: {error}");
+        }
+    });
+}
+
 /// Settings, on `page`. A Settings page already open moves there; one that
 /// opens takes the page when it starts (`take_settings_page`).
 pub(crate) fn show_settings_page(app: &tauri::AppHandle, page: String) {

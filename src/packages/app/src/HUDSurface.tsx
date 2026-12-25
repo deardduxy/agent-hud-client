@@ -95,7 +95,7 @@ export default function NativeHUDSurface({
   }, [held, config.edge, config.offset]);
   const shownConfig = held ? { ...config, ...held } : config;
   const configure = useCallback(() => {
-    void invoke("hud_show_main");
+    void invoke("hud_show_main", { page: "general" });
   }, []);
   // Statistics opens on Tokens (Open's footer button), or where a session row points.
   const stats = useCallback((target?: { tab?: string; sessionId?: string }) => {

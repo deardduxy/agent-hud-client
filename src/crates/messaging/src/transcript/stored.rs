@@ -129,6 +129,12 @@ pub(super) fn answer(store: &dyn Turns, snapshot: &Value, message: &Message) -> 
         .rev()
         .find(|text| !text.trim().is_empty())
         .cloned();
+    let outcome = if done && latest {
+        live.and_then(|live| live["outcome"].as_str())
+            .map(str::to_owned)
+    } else {
+        None
+    };
     Some(Found {
         turn: Turn {
             id: Some(ours.id.clone()),
@@ -148,5 +154,6 @@ pub(super) fn answer(store: &dyn Turns, snapshot: &Value, message: &Message) -> 
         } else {
             stored_end
         },
+        outcome,
     })
 }

@@ -83,6 +83,7 @@ pub struct Found {
     pub done: bool,
     pub answer: Option<String>,
     pub ended_at: Option<Value>,
+    pub outcome: Option<String>,
 }
 
 /// Where `message` landed in its recipient, and the answer once its turn

@@ -13,6 +13,9 @@ use super::*;
 use agent_hud_core::naming::surfaces::{Category, Surface, AGENT_HUD};
 
 mod start;
+mod workbench;
+
+pub use workbench::UserTurnProbe;
 
 /// Whether the clipboard window sends to `client`: by what its brand does.
 pub fn offers(client: &str) -> bool {
@@ -32,6 +35,10 @@ pub enum UserTarget {
         /// row's `permissions`; none leaves it as it is.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reasoning_effort: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     New {
@@ -41,6 +48,10 @@ pub enum UserTarget {
         /// (`starts[].permissions`); none runs in the client's own default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reasoning_effort: Option<String>,
     },
 }
 
@@ -161,6 +172,17 @@ impl Messaging {
         host: &Host<'_>,
         now: i64,
     ) -> Result<Value> {
+        self.user_send_with_id(target, text, None, host, now)
+    }
+
+    pub fn user_send_with_id(
+        &mut self,
+        target: &UserTarget,
+        text: &str,
+        request_id: Option<String>,
+        host: &Host<'_>,
+        now: i64,
+    ) -> Result<Value> {
         self.preferences = Preferences::read(&host.snapshot["settings"]);
         let language = language(host.snapshot);
         if let Some(reason) = check_text(text, language) {
@@ -172,10 +194,15 @@ impl Messaging {
                 client,
                 session_id,
                 permission,
+                model,
+                reasoning_effort,
             } => self.user_into(
                 client,
                 session_id,
                 permission.as_deref(),
+                model.as_deref(),
+                reasoning_effort.as_deref(),
+                request_id,
                 text,
                 &surface,
                 host,
@@ -185,10 +212,15 @@ impl Messaging {
                 client,
                 folder,
                 permission,
+                model,
+                reasoning_effort,
             } => self.user_start(
                 client,
                 folder,
                 permission.as_deref(),
+                model.as_deref(),
+                reasoning_effort.as_deref(),
+                request_id,
                 text,
                 &surface,
                 host,
@@ -203,6 +235,9 @@ impl Messaging {
         client: &str,
         session_id: &str,
         permission: Option<&str>,
+        model: Option<&str>,
+        reasoning_effort: Option<&str>,
+        request_id: Option<String>,
         text: &str,
         surface: &Surface,
         host: &Host<'_>,
@@ -239,16 +274,19 @@ impl Messaging {
         let request = SendRequest {
             provider: provider(client),
             session_id: id.clone(),
-            request_id: message_id(),
+            request_id: request_id.unwrap_or_else(message_id),
             text: text.to_owned(),
             form: PromptForm::Own,
             // Into the session's own queue: never into a turn in progress.
             operation: Operation::Enqueue,
             expected_turn_id: None,
-            model: None,
+            model: model.map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned),
             images: Vec::new(),
             permission: permission.map(str::to_owned),
-            reasoning_effort: None,
+            reasoning_effort: reasoning_effort
+                .map(str::trim)
+                .filter(|e| !e.is_empty())
+                .map(str::to_owned),
         };
         let asked = Asked {
             by: By::Here,
@@ -307,6 +345,8 @@ mod user_tests {
                 client: "codex".into(),
                 session_id: "abc".into(),
                 permission: None,
+                model: None,
+                reasoning_effort: None,
             }
         );
         let new: UserTarget =
@@ -318,6 +358,8 @@ mod user_tests {
                 client: "claude".into(),
                 folder: String::new(),
                 permission: None,
+                model: None,
+                reasoning_effort: None,
             }
         );
         // A level the person picked rides along; an older window names none.

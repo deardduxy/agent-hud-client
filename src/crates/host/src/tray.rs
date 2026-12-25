@@ -39,7 +39,8 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "tray-toggle-hud" => crate::coordinator::toggle_session_hud_visible(app),
-            "tray-settings" => crate::auxiliary::show(app),
+            "tray-workbench" => crate::auxiliary::show_workbench(app),
+            "tray-settings" => crate::auxiliary::show_settings_page(app, "overview".into()),
             "tray-statistics" => statistics(app),
             "tray-web-local" => web::open(app, WebRoute::Local),
             "tray-web-tailscale" => web::open(app, WebRoute::Tailscale),
@@ -132,6 +133,13 @@ fn make_menu(app: &tauri::AppHandle, state: &Presentation) -> tauri::Result<Menu
         }
         menu.append(&workbench)?;
     }
+    menu.append(&MenuItem::with_id(
+        app,
+        "tray-workbench",
+        tr_in(language, "Workbench"),
+        true,
+        None::<&str>,
+    )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "tray-toggle-hud",

@@ -5,8 +5,8 @@
   "version": "0.1.0",
   "identifier": "app.agenthud.mac",
   "build": {
-    "beforeDevCommand": "pnpm run dev",
-    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "node ../../tooling/package-resources.mjs --directory-only && pnpm run dev",
+    "devUrl": "http://127.0.0.1:1420",
     "beforeBuildCommand": "node ../../tooling/package-resources.mjs && pnpm run build",
     "frontendDist": "../dist"
   },
@@ -14,13 +14,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "Agent HUD \u2014 Settings",
+        "title": "Agent HUD",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "width": 960,
-        "height": 720,
-        "minWidth": 880,
-        "minHeight": 560,
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 620,
         "center": true
       }
     ],
