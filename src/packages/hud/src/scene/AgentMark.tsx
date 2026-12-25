@@ -99,7 +99,7 @@ export function AgentMark({
         style={{
           color: simpleNumberColor(config, light, figureColor(vendor.level)),
           fontSize: metrics.font,
-          fontWeight: 400,
+          fontWeight: 600,
           fontVariantNumeric: "tabular-nums",
           whiteSpace: "nowrap",
           textAlign: "right",

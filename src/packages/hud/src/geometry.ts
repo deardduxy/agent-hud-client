@@ -59,9 +59,15 @@ export {
   panelCornerRadius,
 } from "./corners.ts";
 
-export function labelWidth(text: string, size: number): number {
+export function labelWidth(
+  text: string,
+  size: number,
+  weight: 400 | 600 = 400,
+): number {
   const context = document.createElement("canvas").getContext("2d")!;
-  context.font = `${size}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  // Simple-mode labels are rendered at semibold weight where requested;
+  // measure that ink rather than the lighter default face.
+  context.font = `${weight} ${size}px -apple-system, BlinkMacSystemFont, sans-serif`;
   const tabularDigit = Math.max(
     ..."0123456789".split("").map((digit) => context.measureText(digit).width),
   );
@@ -153,7 +159,7 @@ export function stripMetrics(
   const ends = plain && horizontal ? across : tight + (horizontal ? 0 : 3);
   const padding = { top: ends, right, bottom: ends, left };
   const labels = vendors.map((v) =>
-    numbers ? labelWidth(meterLabel(v, display), font) : 0,
+    numbers ? labelWidth(meterLabel(v, display), font, 600) : 0,
   );
   const widths = labels.map(
     (label) =>

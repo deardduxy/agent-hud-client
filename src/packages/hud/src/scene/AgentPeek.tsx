@@ -1,3 +1,5 @@
+import { simpleTextColor } from "../mark-colors";
+import { HUD_METRICS } from "../hud-metrics";
 import { labelWidth } from "../geometry";
 import { useFormat, useT } from "@agent-hud/ui/format-context";
 import {
@@ -67,7 +69,7 @@ export function peekLineWidth(
   tuck: number,
   display?: QuotaDisplay,
 ): number {
-  const font = Math.round(9 * scale),
+  const font = Math.round(HUD_METRICS.dockTextSize * scale),
     gap = Math.round(5 * scale),
     spacing = Math.round(12 * scale),
     items = peekItems(vendor, language, statusColor, display);
@@ -77,7 +79,7 @@ export function peekLineWidth(
           sum +
           labelWidth(item.label, font) +
           gap +
-          labelWidth(item.value, font) +
+          labelWidth(item.value, font, 600) +
           2,
         0,
       ) +
@@ -104,7 +106,9 @@ export function AgentPeek({
   tuck?: number;
   edge?: HUDEdge;
 }) {
-  const color = useMarkLevelText(light);
+  const figureColor = useMarkLevelText(light);
+  const color = (level: HUDVendor["level"]) =>
+    simpleTextColor(figureColor(level), light);
   const { quotaDisplay, language } = useFormat();
   const t = useT();
   if (simple) {
@@ -123,7 +127,7 @@ export function AgentPeek({
               ? { paddingLeft: Math.round(12 * scale) + tuck }
               : {}),
           height: Math.round(26 * scale),
-          fontSize: Math.round(9 * scale),
+          fontSize: Math.round(HUD_METRICS.dockTextSize * scale),
           whiteSpace: "nowrap",
         }}
       >
@@ -133,7 +137,7 @@ export function AgentPeek({
               key={item.id}
               style={{ display: "inline-flex", gap: Math.round(5 * scale) }}
             >
-              <span style={{ opacity: 0.55 }}>{item.label}</span>
+              <span style={{ opacity: 0.7 }}>{item.label}</span>
               <strong style={{ fontWeight: 600, color: item.color }}>
                 {item.value}
               </strong>
@@ -177,7 +181,7 @@ export function AgentPeek({
             alignItems: "center",
           }}
         >
-          <span style={{ opacity: 0.55 }}>{quotaShortName(q)}</span>
+          <span style={{ opacity: 0.75 }}>{quotaShortName(q)}</span>
           <strong
             style={{
               color: q.usedPercent == null ? undefined : color(q.status),
@@ -199,7 +203,7 @@ export function AgentPeek({
             height: 18 * scale,
           }}
         >
-          <span style={{ opacity: 0.55 }}>{t("Quota")}</span>
+          <span style={{ opacity: 0.75 }}>{t("Quota")}</span>
           <strong>--</strong>
         </div>
       )}
@@ -212,7 +216,7 @@ export function AgentPeek({
             height: 18 * scale,
           }}
         >
-          <span style={{ opacity: 0.55 }}>{t("Balance")}</span>
+          <span style={{ opacity: 0.75 }}>{t("Balance")}</span>
           <strong
             style={{
               color: color(vendor.level),

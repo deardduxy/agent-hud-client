@@ -11,11 +11,11 @@ const screen = { id: "main", monitorIndex: 0, hasNotch: false };
 const second = { ...screen, id: "second", monitorIndex: 1 };
 const saved = { version: 3 as const, global: {}, screens: {} };
 
-test("older HUD settings keep level colors at their original opacity", () => {
+test("older HUD settings use opaque text tuned to each surface", () => {
   const config = getScreenHUDConfig(saved, screen);
   assert.equal(config.greyNumbers, false);
   assert.equal(config.greyNumberOpacity, 1);
-  assert.equal(simpleNumberColor(config, true, "#ffd23f"), "#ffd23f");
+  assert.equal(simpleNumberColor(config, true, "#ffd23f"), "#805500");
 });
 
 test("grey numbers persist per display and use neutral text in both themes", () => {
@@ -27,11 +27,11 @@ test("grey numbers persist per display and use neutral text in both themes", () 
   const config = getScreenHUDConfig(restored, screen);
   assert.equal(
     simpleNumberColor(config, true, "#ffd23f"),
-    "rgba(64, 64, 64, 0.25)",
+    "rgba(48, 48, 48, 0.25)",
   );
   assert.equal(
     simpleNumberColor(config, false, "#ff453a"),
-    "rgba(212, 212, 212, 0.25)",
+    "rgba(224, 224, 224, 0.25)",
   );
   assert.equal(getScreenHUDConfig(restored, second).greyNumbers, false);
 
@@ -39,7 +39,7 @@ test("grey numbers persist per display and use neutral text in both themes", () 
     greyNumbers: false,
   });
   const coloredConfig = getScreenHUDConfig(colored, screen);
-  assert.equal(simpleNumberColor(coloredConfig, false, "#ff453a"), "#ff453a");
+  assert.equal(simpleNumberColor(coloredConfig, false, "#ff453a"), "#ff766c");
   assert.equal(coloredConfig.greyNumberOpacity, 0.25);
 
   const reset = updateScreenHUDConfig(restored, screen.id, {
@@ -57,5 +57,25 @@ test("invalid saved opacity falls back to full opacity", () => {
       screens: { main: { greyNumbers: true, greyNumberOpacity: opacity } },
     })!;
     assert.equal(getScreenHUDConfig(store, screen).greyNumberOpacity, 1);
+  }
+});
+
+test("compact HUD status text has sufficient contrast on both surfaces", () => {
+  const brightness = (hex: string) => {
+    const [r, g, b] = hex
+      .slice(1)
+      .match(/../g)!
+      .map((part) => {
+        const c = parseInt(part, 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const light of [true, false]) {
+    const bg = brightness(light ? "#f5f5f5" : "#202020");
+    for (const color of ["#3ddc84", "#ffd23f", "#ff453a", "#8e8e93"]) {
+      const fg = brightness(simpleNumberColor(defaultHUDConfig, light, color));
+      assert.ok((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) >= 4.5);
+    }
   }
 });

@@ -46,15 +46,15 @@ fn a_strip_is_as_wide_as_geometry_ts_draws_it() {
         strip_width(&screen, Mode::Simple, Edge::Top, &[], 0.0),
         32.0
     );
-    // Simple, 22 pt with rings and numbers: 5 + 3 × (22 + 5 + 21) + 2 × 10 + 10,
+    // Simple, 22 pt with rings and numbers: 5 + 3 × (22 + 5 + 23) + 2 × 10 + 10,
     // or a column as wide as its widest row and 3 pt of margin.
     assert_eq!(
         strip_width(&screen, Mode::Simple, Edge::Top, &labels(3), 0.0),
-        179.0
+        185.0
     );
     assert_eq!(
         strip_width(&screen, Mode::Simple, Edge::Right, &labels(3), 0.0),
-        66.0
+        68.0
     );
     // Logos alone, numbers on or off: 10 + 3 × 15 + 2 × 7 + 10.
     let logos = view(

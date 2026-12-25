@@ -253,6 +253,7 @@ export function SmallHUDPreview({
                       <span
                         style={{
                           fontSize: metrics.font,
+                          fontWeight: 600,
                           color: simpleNumberColor(
                             sample,
                             light,

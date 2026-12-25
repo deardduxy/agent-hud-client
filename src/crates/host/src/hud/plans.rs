@@ -46,7 +46,8 @@ fn strip_width(
             } else {
                 0.0
             };
-            let font = (9.0 * (size / 26.0).max(1.0)).round();
+            // Keep in sync with HUD_METRICS.dockTextSize.
+            let font = (10.0 * (size / 26.0).max(1.0)).round();
             let label_gap = (size * 0.23).round();
             let spacing = if numbers || !horizontal { 1.0 } else { 0.7 };
             let gap = (size * screen.number("simpleGapScale").clamp(0.1, 0.6) * spacing).round();

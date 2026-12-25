@@ -11,13 +11,28 @@ export function statusColor(level: HUDVendor["level"]): string {
         : "#8e8e93";
 }
 
-/** The number's own ink, shared by the resting HUD and the settings preview. */
+// Keep the ring colours intact. Text needs darker ink on light surfaces
+// and brighter reds and neutrals on dark surfaces.
+const textPalette = new Map([
+  ["#3ddc84", { light: "#196732", dark: "#56e69a" }],
+  ["#ffd23f", { light: "#805500", dark: "#ffda63" }],
+  ["#ff453a", { light: "#bd1829", dark: "#ff766c" }],
+  ["#8e8e93", { light: "#50535b", dark: "#d0d2da" }],
+]);
+
+export function simpleTextColor(color: string, light: boolean): string {
+  return textPalette.get(color)?.[light ? "light" : "dark"] ?? color;
+}
+
 export function simpleNumberColor(
   config: Pick<HUDConfig, "greyNumbers" | "greyNumberOpacity">,
   light: boolean,
   levelColor: string,
 ): string {
-  if (!config.greyNumbers) return levelColor;
-  const shade = light ? 64 : 212;
+  const color = simpleTextColor(levelColor, light);
+  if (!config.greyNumbers) return color;
+  // Keep the user's chosen transparency; only move the grey toward the ink so
+  // it remains legible on both surfaces.
+  const shade = light ? 48 : 224;
   return `rgba(${shade}, ${shade}, ${shade}, ${config.greyNumberOpacity})`;
 }

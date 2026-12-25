@@ -17,7 +17,7 @@ export const HUD_METRICS = {
   bubbleWidth: 196,
   bubbleRadius: 14,
   dockHeight: 26,
-  dockTextSize: 9,
+  dockTextSize: 10,
   edgeMargin: 3,
   alertWidth: 470,
   alertWing: 112,
