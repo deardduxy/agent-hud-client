@@ -122,8 +122,8 @@ export function ConversationPane({
               className="wb-btn-secondary"
               onClick={onNewSession}
             >
-              <Plus size={13} style={{ marginRight: 4, verticalAlign: -2 }} />
-              {t("New session")}
+              <Plus size={13} />
+              <span>{t("New session")}</span>
             </button>
           </div>
         </div>

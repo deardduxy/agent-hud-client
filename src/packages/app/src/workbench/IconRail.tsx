@@ -45,7 +45,7 @@ export function IconRail({
   t: (key: string) => string;
 }) {
   return (
-    <aside className="wb-rail">
+    <aside className="wb-rail" data-tauri-drag-region>
       <div className="wb-rail-top">
         <button
           type="button"
